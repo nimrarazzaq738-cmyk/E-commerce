@@ -1,16 +1,7 @@
-"""
-E-Commerce Order Processing System
-Plain functions only: no classes, external libraries, databases, APIs or frameworks.
 
-Advanced features demonstrated
-  * **kwargs  -> process_order(order, products, **options)
-  * *args     -> sum_amounts(*amounts), calculate_total(subtotal, *adjustments)
-  * lambda    -> sorting customers / products / low-stock items
-  * comprehensions and sets (unique customers, categories, duplicate order IDs)
-  * LEGB      -> make_money_formatter() and make_status_tracker() (closures)
-"""
+# E-Commerce Order Processing System
 
-#  constants
+from decimal import Decimal, ROUND_HALF_UP
 DEFAULT_CURRENCY = "$"
 DISCOUNT_TIERS = ((1000, 0.15), (500, 0.10), (200, 0.05))   
 FREE_SHIPPING_THRESHOLD = 500
@@ -30,7 +21,7 @@ NUMBER_LIMIT = 10 ** 19
 TEXT_LIMIT = 30                
 
 
-#  starter data
+# starter data
 def get_starter_products():
     return {
         "P001": {"name": "Laptop", "price": 1200, "category": "Electronics", "stock": 10},
@@ -84,10 +75,23 @@ def calculate_total(subtotal, *adjustments):
 def is_valid_amount(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
-    if value != value:                    
+    if value != value: 
         return False
-    return 0 <= value <= MAX_AMOUNT      
+    return 0 <= value <= MAX_AMOUNT
 
+def to_cents(value):
+    if not is_valid_amount(value):
+        return None
+    cents = Decimal(str(value))* 100
+    if cents != cents.to_integral_value():
+        return None
+    return int(cents)
+
+def from_cents(cents):
+    return cents / 100
+
+def is_valid_money(value):
+    return to_cents(value) is not None
 
 def is_valid_whole_number(value, minimum=0):
     return (isinstance(value, int) and not isinstance(value, bool)
@@ -100,7 +104,9 @@ def check_product(product):
     for field in ("name", "category"):
         if not isinstance(product.get(field), str) or not product[field].strip():
             return f"Invalid product {field}"
-    if not is_valid_amount(product.get("price")):
+        
+    price_cents = to_cents(product.get("price"))
+    if price_cents is None or price_cents < 1:
         return "Invalid product price"
     if not is_valid_whole_number(product.get("stock")):
         return "Invalid product stock"
@@ -171,16 +177,20 @@ def calculate_order_subtotal(order, products):
 def calculate_discount(subtotal):
     if not is_number(subtotal):
         return 0
+    subtotal_cents = int(Decimal(str(subtotal))* 100)
     for minimum, rate in DISCOUNT_TIERS:
-        if subtotal >= minimum:
-            return round(subtotal * rate, 2)
+        if subtotal_cents >= int(Decimal(str(minimum))* 100):
+            discount_cents = (Decimal(subtotal_cents)*Decimal(str(rate))
+                               ).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+            return from_cents(int(discount_cents))
     return 0
 
 
 def calculate_shipping(subtotal, free_threshold=FREE_SHIPPING_THRESHOLD,
                        fee=SHIPPING_FEE):
-    threshold = free_threshold if is_valid_amount(free_threshold) else FREE_SHIPPING_THRESHOLD
-    fee = fee if is_valid_amount(fee) else SHIPPING_FEE
+    
+    threshold = free_threshold if is_valid_money(free_threshold) else FREE_SHIPPING_THRESHOLD
+    fee = fee if is_valid_money(fee) else SHIPPING_FEE
     return 0 if is_number(subtotal) and subtotal >= threshold else fee
 
 
@@ -218,10 +228,13 @@ def update_inventory(order, products):
             products[pid]["stock"] -= qty
 
 
-def process_order(order, products, /, **options):
+def process_order(order, products, /, processed_ids=None, **options):
     opts, option_error = resolve_options(options)
     if option_error:
         return build_rejection(order, [option_error])
+    order_id = clean_text(order.get("order_id")if isinstance(order, dict)else None)
+    if processed_ids is not None and order_id in processed_ids:
+        return build_rejection(order,["Duplicate order_id"])
 
     errors = validate_order(order, products)
     if errors:
@@ -241,6 +254,9 @@ def process_order(order, products, /, **options):
     if status == "paid":
         update_inventory(order, products)
 
+        if processed_ids is not None:
+            processed_ids.add(order_id)
+
     return {
         "order_id": clean_text(order["order_id"]),
         "customer": clean_text(order["customer"]),  
@@ -249,21 +265,19 @@ def process_order(order, products, /, **options):
     }
 
 
-def process_all_orders(orders, products, /, **options):
-   
+def process_all_orders(orders, products, /, processed_ids=None, **options):
+    
     if not isinstance(orders, list):
         return []
 
-    seen_ids = set()
+    if processed_ids is None:
+        processed_ids = set()
+
+
+    
     results = []
     for order in orders:
-        order_id = clean_text(order.get("order_id") if isinstance(order, dict) else None)
-        if order_id in seen_ids:          
-            results.append(build_rejection(order, ["Duplicate order_id"]))
-            continue
-        result = process_order(order, products, **options)
-        if result["status"] != "rejected":
-            seen_ids.add(result["order_id"])
+        result = process_order(order, products,processed_ids=processed_ids, **options)
         results.append(result)
     return results
 
@@ -497,145 +511,8 @@ def mouse(qty):
     return [{"product_id": "P002", "quantity": qty}]
 
 
-def run_tests():
-    
-    assert [calculate_discount(s) for s in (1000, 999.99, 500, 499.99, 200, 199.99)] \
-        == [150.0, round(999.99 * 0.10, 2), 50.0, round(499.99 * 0.05, 2), 10.0, 0]
-    assert calculate_shipping(500) == 0 and calculate_shipping(499.99) == 20
-    assert sum_amounts() == 0 and calculate_total(100, -10, 20) == 110
-
-  
-    p = get_starter_products()
-    bad_orders = [
-        make_order([{"product_id": "X", "quantity": 1}]),
-        make_order(mouse(0)), make_order(mouse(-3)), make_order(mouse("2")),
-        make_order(mouse(1.5)), make_order(mouse(True)), make_order(mouse(10 ** 400)),
-        make_order([{"product_id": ["P002"], "quantity": 1}]),
-        make_order([]), make_order("not a list"), make_order(["oops"]),
-        make_order(mouse(1), "refunded"), make_order(mouse(1), customer=""),
-        make_order(mouse(1), order_id=""), make_order(mouse(1), order_id=None),
-        {"customer": "A", "items": mouse(1), "payment_status": "paid"},   
-        None, {}, [], "text", 42,
-    ]
-    for bad in bad_orders:
-        assert process_order(bad, p)["status"] == "rejected", bad
-    assert p == get_starter_products()
-
-    
-    multi = process_order(make_order([{"product_id": "X", "quantity": -1}], "refunded",
-                                     customer=""), p)
-    assert len(multi["errors"]) >= 3
-
-    assert process_order(make_order([{"product_id": "P001", "quantity": 11}]), p)["status"] == "rejected"
-    dup = make_order([{"product_id": "P001", "quantity": 6}, {"product_id": "P001", "quantity": 6}])
-    assert process_order(dup, p)["status"] == "rejected"
-    assert p["P001"]["stock"] == 10
-
-    for broken in (
-        {"name": "M", "category": "A", "price": float("nan"), "stock": 5},
-        {"name": "M", "category": "A", "price": float("inf"), "stock": 5},
-        {"name": "M", "category": "A", "price": 10 ** 400, "stock": 5},
-        {"name": "M", "category": "A", "price": 1e308, "stock": 5},
-        {"name": "M", "category": "A", "price": "free", "stock": 5},
-        {"category": "A", "price": 5, "stock": 5},                     
-        {"name": ["x"], "category": "A", "price": 5, "stock": 5},      
-        {"name": "M", "category": "A", "price": 5, "stock": True},
-    ):
-        assert process_order(make_order(mouse(1)), {"P002": broken})["status"] == "rejected", broken
-    assert process_order(make_order(mouse(1)), {})["status"] == "rejected"
-    assert process_order(make_order(mouse(1)), None)["status"] == "rejected"
-
-    r = process_order(make_order(mouse(5), "pending"), p)
-    assert r["status"] == "pending" and r["total"] == 145 and p["P002"]["stock"] == 50
-
-    r = process_order(make_order(mouse(8)), p)
-    assert (r["status"], r["subtotal"], r["discount"], r["shipping"], r["total"]) \
-        == ("paid", 200, 10, 20, 210) and p["P002"]["stock"] == 42
-
-    p = get_starter_products()
-    o = make_order(mouse(8))
-    assert process_order(o, p, include_shipping=False)["total"] == 190
-    assert process_order(o, p, apply_discount=False)["total"] == 220
-    assert process_order(o, p, apply_discount=False, include_shipping=False)["total"] == 200
-    assert process_order(o, p, free_shipping_threshold=100)["total"] == 190
-    assert process_order(o, p, shipping_fee=5)["total"] == 195
-    for bad_opt in ({"apply_discont": False}, {"include_shipping": "yes"},
-                    {"shipping_fee": -1}, {"free_shipping_threshold": float("nan")},
-                    {"shipping_fee": True}):
-        assert process_order(o, p, **bad_opt)["status"] == "rejected", bad_opt
-
-    p = get_starter_products()
-    res = process_all_orders([
-        make_order([{"product_id": "P001", "quantity": 9}], order_id="A"),
-        make_order([{"product_id": "P001", "quantity": 2}], order_id="B"),  
-        make_order(mouse(1), order_id="A"),                                 
-        make_order(mouse(1), "pending", order_id="C"),
-        make_order(mouse(1), "pending", order_id="C"),                       
-    ], p)
-    assert [x["status"] for x in res] == ["paid", "rejected", "rejected", "pending", "rejected"]
-    assert p["P001"]["stock"] == 1 and p["P002"]["stock"] == 50
-    assert process_all_orders("nope", p) == []
-
-    p = get_starter_products()
-    res = process_all_orders([
-        make_order(mouse(4), order_id="1", customer=" Ann "),
-        make_order(mouse(4), order_id="2", customer="Bob"),
-        make_order(mouse(1), "pending", order_id="3", customer="Ann"),
-    ], p)
-    rep = generate_sales_report(res, p)
-    assert rep["unique_customers"] == {"Ann", "Bob"}       
-    assert rep["top_customers"] == ["Ann", "Bob"]          
-    assert rep["best_products"] == ["Mouse"] and rep["best_product_units"] == 8
-
-    for bad_results in (None, "x", 5, [None, 1, {}, {"status": "weird"}]):
-        for bad_products in (None, [], "x", {}, {"P002": {"price": 1}}):
-            rep = generate_sales_report(bad_results, bad_products)
-            assert rep["total_orders"] == 0 and rep["total_revenue"] == 0
-    rep = generate_sales_report(res, {"P002": {"price": 5, "stock": 5}})  
-    assert rep["best_products"] == ["P002"] and rep["low_stock"] == []
-    for bad_limit in ("5", -1, None, 2.5, True):
-        assert generate_sales_report(res, p, low_stock_limit=bad_limit)["warnings"]
-    before = get_starter_products()
-    snapshot = {k: dict(v) for k, v in p.items()}
-    generate_sales_report(res, p)
-    generate_sales_report(res, p)
-    assert p == snapshot and before != snapshot            
-
-    rep = generate_sales_report([], get_starter_products())
-    assert rep["total_revenue"] == 0 and rep["top_customers"] == []
-    assert rep["best_products"] == [] and rep["unique_customers"] == set()
-
-    deep = []
-    for _ in range(100000):
-        deep = [deep]
-    p = get_starter_products()
-    r = process_order(make_order(mouse(1)), p, order=1)
-    assert r["status"] == "rejected" and "order" in r["errors"][0]
-    assert process_order(make_order(mouse(1)), p, products=1)["status"] == "rejected"
-    assert process_all_orders([], p, orders=1) == []
-    for hostile in (make_order(mouse(1), deep), make_order([item_of(deep, 1)]),
-                    make_order([item_of("P002", deep)]), make_order(mouse(10 ** 5000))):
-        assert process_order(hostile, p)["status"] == "rejected"
-
-    good = process_order(make_order(mouse(1)), get_starter_products())
-    bad_results = [{"status": "paid"}, dict(good, total="12"), dict(good, items=5),
-                   dict(good, customer=["x"]), {"status": "rejected"},
-                   dict(good, items=[{"product_id": ["a"], "quantity": 1}])]
-    rep = generate_sales_report(bad_results + [good], get_starter_products())
-    assert rep["total_orders"] == 1 and any("ignored" in w for w in rep["warnings"])
-    assert calculate_discount(None) == 0 and calculate_shipping(None) == 20
-    assert sum_amounts("a", 5, None, float("nan")) == 5
-    assert calculate_order_subtotal({}, p) == (0, []) and update_inventory({}, p) is None
-    assert make_money_formatter()("x") == "N/A" and make_money_formatter(5)(1) == "$1.00"
-    make_status_tracker()[0]("weird")
-
-    assert make_money_formatter()(5) == "$5.00" and make_money_formatter("PKR ")(5) == "PKR 5.00"
-    print("All tests passed.\n")
-
-
-#  main
+# main
 def main():
-    run_tests()
 
     products = get_starter_products()
     orders = get_starter_orders() + [

@@ -1,5 +1,4 @@
-"""Plain-Python tests for order_processing.py (no pytest, no libraries).
-Run from the same folder:  python test.py"""
+
 import ecommerce as op
 
 results = []                                    # (test name, passed?)
@@ -87,10 +86,40 @@ def extra_edge_cases():
     check("NaN price rejected", is_rejected(order([item("P1", 1)]), nan_catalogue))
     check("garbage orders never crash", all(is_rejected(o) for o in (None, {}, [], "text", 42)))
 
+def new_review_fixes():
+    # --- Problem 1: duplicate protection across batches and direct calls ---
+    p = fresh()
+    shared = set()
+    op.process_all_orders([order([item("P002", 1)], oid="A")], p, processed_ids=shared)
+    second = op.process_all_orders([order([item("P002", 1)], oid="A")], p, processed_ids=shared)
+    check("duplicate across separate batches rejected, stock reduced once",
+          second[0]["status"] == "rejected" and p["P002"]["stock"] == 49)
+
+    p = fresh()
+    shared = set()
+    op.process_order(order([item("P002", 1)], oid="B"), p, processed_ids=shared)
+    again = op.process_order(order([item("P002", 1)], oid="B"), p, processed_ids=shared)
+    check("duplicate direct calls rejected, stock reduced once",
+          again["status"] == "rejected" and p["P002"]["stock"] == 49)
+
+    
+    p = fresh()
+    p["P002"]["price"] = 0.001
+    check("fractional-cent price rejected, stock untouched",
+          is_rejected(order([item("P002", 1)]), p))
+    check("to_cents conversion",
+          op.to_cents(26.75) == 2675 and op.to_cents(0.001) is None
+          and op.to_cents(19.999) is None)
+
+    
+    check("discount rounds half up consistently",
+          op.calculate_discount(200.50) == 10.03 and op.calculate_discount(201.10) == 10.06)
+
 if __name__ == "__main__":
     required_edge_cases()
     business_rules()
     extra_edge_cases()
+    new_review_fixes()
     for name, ok in results:
         print(("PASS  " if ok else "FAIL  ") + name)
     failed = [name for name, ok in results if not ok]
