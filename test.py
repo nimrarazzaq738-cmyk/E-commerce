@@ -1,4 +1,3 @@
-
 import ecommerce as op
 
 results = []                                    # (test name, passed?)
@@ -22,7 +21,7 @@ def is_rejected(an_order, products=None):
     return op.process_order(an_order, products)["status"] == "rejected" and repr(products) == before
 
 def report_for(orders, products, **options):
-    return op.generate_sales_report(op.process_all_orders(orders, products), products, **options)
+    return op.generate_sales_report(op.process_all_orders(orders, products,processed_ids=set()), products, **options)
 
 def required_edge_cases():
     check("1. unknown product ID", is_rejected(order([item("P999", 1)])))
@@ -39,7 +38,7 @@ def required_edge_cases():
     check("7b. report with empty products",
           report_for([order([item("P001", 1)])], {})["rejected_orders"] == 1)
     report = report_for([], fresh())
-    check("8a. empty orders list", op.process_all_orders([], fresh()) == [])
+    check("8a. empty orders list", op.process_all_orders([],fresh(),processed_ids=set()) == [])
     check("8b. empty report is all zeros", report["total_orders"] == 0 and report["total_revenue"] == 0
           and report["top_customers"] == [] and report["best_products"] == [])
     report = report_for([order([item("P002", 4)], oid="A", customer="Ali"),
@@ -75,7 +74,8 @@ def business_rules():
 def extra_edge_cases():
     p = fresh()
     done = op.process_all_orders([order([item("P002", 1)], oid="A"),
-                                  order([item("P002", 1)], oid="A")], p)
+                                  order([item("P002", 1)], oid="A")], p,
+                                 processed_ids=set())
     check("duplicate order ID rejected, stock reduced once",
           [r["status"] for r in done] == ["paid", "rejected"] and p["P002"]["stock"] == 49)
     r = op.process_order(order([item("P002", 8)]), fresh(), apply_discount=False, include_shipping=False)

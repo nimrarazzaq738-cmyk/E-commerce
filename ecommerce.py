@@ -201,7 +201,7 @@ def resolve_options(options):
         return None, f"Unknown option(s): {', '.join(unknown)}"
     merged = {**DEFAULT_OPTIONS, **options}
     bad = [k for k in BOOLEAN_OPTIONS if not isinstance(merged[k], bool)]
-    bad += [k for k in NUMERIC_OPTIONS if not is_valid_amount(merged[k])]
+    bad += [k for k in NUMERIC_OPTIONS if not is_valid_money(merged[k])]
     if bad:
         return None, f"Invalid value for option(s): {', '.join(sorted(bad))}"
     return merged, None
@@ -265,13 +265,12 @@ def process_order(order, products, /, processed_ids=None, **options):
     }
 
 
-def process_all_orders(orders, products, /, processed_ids=None, **options):
+def process_all_orders(orders, products, /, processed_ids, **options):
     
     if not isinstance(orders, list):
         return []
 
-    if processed_ids is None:
-        processed_ids = set()
+
 
 
     
@@ -528,7 +527,7 @@ def main():
     ]
 
     money = make_money_formatter()
-    processed = process_all_orders(orders, products)
+    processed = process_all_orders(orders, products, processed_ids=set())
     report = generate_sales_report(processed, products)
     print_report(report, processed, money)
 
@@ -538,7 +537,7 @@ def main():
 
     print("\n--- Same orders with apply_discount=False, include_shipping=False ---")
     products_2 = get_starter_products()
-    processed_2 = process_all_orders(orders, products_2,
+    processed_2 = process_all_orders(orders, products_2,processed_ids=set(),
                                      apply_discount=False, include_shipping=False)
     report_2 = generate_sales_report(processed_2, products_2)
     print(f"Revenue: {money(report_2['total_revenue'])} | "

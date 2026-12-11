@@ -22,7 +22,7 @@ frameworks. The solution is built entirely from functions.
 
 ## How to Run
 
-Run the program (it runs its built-in self-checks first, then processes the sample
+Run the program (it processes the sample
 orders and prints the results and the sales report):
 
 ```bash
@@ -35,5 +35,12 @@ Run the test script:
 python test.py
 ```
 
-Each check prints `PASS` or `FAIL`, followed by a summary such as `26/26 tests passed`.
+Each check prints `PASS` or `FAIL`, followed by a summary such as `31/31 tests passed`.
 The script exits with an error code if any check fails.
+
+## Duplicate Orders
+
+Within one call, a repeated ID of an already paid order is rejected. To also reject it
+across batches, pass the same `processed_ids` set to every `process_all_orders` call
+that uses the same inventory. The IDs are kept in memory only, so they are lost when
+the program closes.
