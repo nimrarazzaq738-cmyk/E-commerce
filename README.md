@@ -35,7 +35,7 @@ Run the test script:
 python test.py
 ```
 
-Each check prints `PASS` or `FAIL`, followed by a summary such as `31/31 tests passed`.
+Each check prints `PASS` or `FAIL`, followed by a summary such as `50/50 tests passed`.
 The script exits with an error code if any check fails.
 
 ## Duplicate Orders
@@ -43,4 +43,4 @@ The script exits with an error code if any check fails.
 Within one call, a repeated ID of an already paid order is rejected. To also reject it
 across batches, pass the same `processed_ids` set to every `process_all_orders` call
 that uses the same inventory. The IDs are kept in memory only, so they are lost when
-the program closes.
+the program closes.Data is kept in memory only; this is a known limitation for this learning project.

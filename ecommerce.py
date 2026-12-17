@@ -173,7 +173,13 @@ def calculate_order_subtotal(order, products):
                   for pid, qty in valid_lines(order, products)]
     return sum_amounts(*[line["line_total"] for line in line_items]), line_items
 
-
+def raises_error(exc_type, func, *args, **kwargs):
+    """True agar func exc_type raise kare."""
+    try:
+        func(*args, **kwargs)
+    except exc_type:
+        return True
+    return False
 def calculate_discount(subtotal):
     if not is_number(subtotal):
         return 0
@@ -188,10 +194,11 @@ def calculate_discount(subtotal):
 
 def calculate_shipping(subtotal, free_threshold=FREE_SHIPPING_THRESHOLD,
                        fee=SHIPPING_FEE):
-    
-    threshold = free_threshold if is_valid_money(free_threshold) else FREE_SHIPPING_THRESHOLD
-    fee = fee if is_valid_money(fee) else SHIPPING_FEE
-    return 0 if is_number(subtotal) and subtotal >= threshold else fee
+    if not is_valid_money(free_threshold):
+        raise ValueError("free_threshold must be a valid amount in whole cents")
+    if not is_valid_money(fee):
+        raise ValueError("fee must be a valid amount in whole cents")
+    return 0 if is_number(subtotal) and subtotal >= free_threshold else fee
 
 
 # options
@@ -229,6 +236,8 @@ def update_inventory(order, products):
 
 
 def process_order(order, products, /, processed_ids=None, **options):
+    if processed_ids is not None and not  isinstance(processed_ids,set):
+       raise TypeError("processed_ids must be a set") 
     opts, option_error = resolve_options(options)
     if option_error:
         return build_rejection(order, [option_error])
@@ -266,6 +275,8 @@ def process_order(order, products, /, processed_ids=None, **options):
 
 
 def process_all_orders(orders, products, /, processed_ids, **options):
+    if not isinstance(processed_ids, set):
+        raise TypeError("processed_ids must be a set")
     
     if not isinstance(orders, list):
         return []
